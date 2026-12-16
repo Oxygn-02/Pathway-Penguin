@@ -1,5 +1,5 @@
 import { Router, type IRouter, Request, Response } from "express";
-import { query } from "../db.js";
+import { query, systemQuery } from "../db.js";
 import { serverError } from "../lib/http.js";
 import { requireAuth, type AuthUser } from "../middleware/auth.js";
 
@@ -8,6 +8,8 @@ const router: IRouter = Router();
 export const LEADERBOARD_TOP_N = 5;
 
 /* ── GET /api/leaderboard?scope=school|year ───────────────────────
+   The top-N and rank counts read across students, so they run as the
+   server (systemQuery) and select only id, username, points, avatar.
    Returns only the top few students plus the caller's own place, so a
    student never sees a ranked list of everyone (they are under 18).
    scope=year limits the board to the caller's own year group. */
@@ -22,11 +24,11 @@ router.get("/leaderboard", requireAuth, async (req: Request, res: Response) => {
     const where = scope === "year" ? "WHERE year_group = $1" : "WHERE $1::int IS NOT NULL";
     const param = scope === "year" ? meRow.year_group : 0;
 
-    const top = await query(
+    const top = await systemQuery(
       `SELECT id, username, points, avatar FROM users ${where} ORDER BY points DESC, created_at ASC LIMIT ${LEADERBOARD_TOP_N}`,
       [param],
     );
-    const ahead = await query(
+    const ahead = await systemQuery(
       `SELECT COUNT(*) AS n FROM users ${scope === "year" ? "WHERE year_group = $1 AND" : "WHERE $1::int IS NOT NULL AND"}
          (points > $2 OR (points = $2 AND created_at < $3))`,
       [param, meRow.points ?? 0, meRow.created_at],
