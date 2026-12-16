@@ -57,7 +57,7 @@ const PARENT_CHECKS: Record<string, string> = {
 const LOG_TABLES = ["activity_log", "ai_usage_log"] as const;
 
 /** Only the server (owner) may touch these. RLS is on and there is no student policy. */
-const SYSTEM_ONLY_TABLES = ["sessions", "password_reset_tokens", "email_verification_tokens", "throttle_counters"] as const;
+const SYSTEM_ONLY_TABLES = ["sessions", "password_reset_tokens", "email_verification_tokens", "throttle_counters", "schema_meta"] as const;
 
 /** Columns on users a student session may change. Never password_hash or id. */
 const USER_UPDATABLE_COLUMNS = [

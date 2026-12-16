@@ -1,7 +1,8 @@
 import pg from "pg";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { decryptEmail, emailHash } from "./lib/emailCrypto.js";
-import { applyRls, STUDENT_ROLE } from "./rls.js";
+import { createHash } from "node:crypto";
+import { applyRls, buildRlsStatements, STUDENT_ROLE } from "./rls.js";
 const { Pool } = pg;
 
 const pool = new Pool({
@@ -105,17 +106,54 @@ export function withSystemTransaction<T>(fn: (q: Q) => Promise<T>): Promise<T> {
  * workers). Whoever waits on the lock then finds everything already in place.
  */
 export async function initDb(): Promise<void> {
+  // Fast path: the schema and RLS were already set up by this exact code. Skipping
+  // the DDL matters on serverless hosts, where every new instance calls initDb():
+  // re-running ALTER TABLE / CREATE POLICY takes table locks that can deadlock
+  // with live requests on other instances.
+  if (await schemaIsCurrent()) return;
   const lockClient = await pool.connect();
   try {
     await lockClient.query("SELECT pg_advisory_lock(727274)");
-    await runInit();
+    if (!(await schemaIsCurrent())) {
+      await runInit();
+      await pool.query(
+        `INSERT INTO schema_meta (id, version, applied_at) VALUES (1, $1, NOW())
+         ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, applied_at = NOW()`,
+        [schemaVersion()],
+      );
+    }
   } finally {
     try { await lockClient.query("SELECT pg_advisory_unlock(727274)"); } catch {}
     lockClient.release();
   }
 }
 
+/** Changes whenever the schema/RLS setup code or RLS_ENFORCE changes, so a new deploy re-runs it once. */
+function schemaVersion(): string {
+  return createHash("sha256")
+    .update(runInit.toString())
+    .update(buildRlsStatements().join("\n"))
+    .update(String(rlsEnforced()))
+    .digest("hex");
+}
+
+async function schemaIsCurrent(): Promise<boolean> {
+  try {
+    const { rows } = await pool.query("SELECT version FROM schema_meta WHERE id = 1");
+    return rows[0]?.version === schemaVersion();
+  } catch {
+    return false; // schema_meta does not exist yet
+  }
+}
+
 async function runInit(): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS schema_meta (
+      id INTEGER PRIMARY KEY,
+      version TEXT NOT NULL,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
