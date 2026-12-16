@@ -6,6 +6,10 @@ const { Pool } = pg;
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  // Keep this small on serverless hosts (PG_POOL_MAX=3 on Vercel): every
+  // instance has its own pool, and the database caps total connections.
+  max: Number(process.env.PG_POOL_MAX) || 10,
+  idleTimeoutMillis: Number(process.env.PG_IDLE_TIMEOUT_MS) || 10_000,
   // Set DATABASE_SSL_STRICT=true once the database's certificate chain is trusted,
   // to verify the server certificate instead of only encrypting the connection.
   ssl: process.env.NODE_ENV === "production"
@@ -229,6 +233,15 @@ async function runInit(): Promise<void> {
       output_tokens INTEGER NOT NULL DEFAULT 0,
       stage TEXT NOT NULL DEFAULT 'unknown'
     );
+  `);
+  // Shared counters for login lockouts and AI rate limits (see lib/throttle.ts).
+  // In Postgres, not memory, so they hold across serverless instances.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS throttle_counters (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      first_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
   `);
   // Migrations — safe to re-run on existing installations
   try { await pool.query("CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id)"); } catch {}
