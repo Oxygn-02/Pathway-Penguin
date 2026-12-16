@@ -60,19 +60,19 @@ export async function setSessionCookie(res: Response, userId: number, username: 
   });
 }
 
-/* ── Brute-force throttles (in memory) ────────────────────────── */
-const loginByAccount = createLockout(8, 15 * 60 * 1000);   // per IP + username
-const loginByIp = createLockout(40, 15 * 60 * 1000);       // per IP
-const resetRequests = createLockout(5, 60 * 60 * 1000);    // per IP, counts every request
+/* ── Brute-force throttles (shared, in Postgres) ────────────────────────── */
+const loginByAccount = createLockout("loginByAccount", 8, 15 * 60 * 1000);   // per IP + username
+const loginByIp = createLockout("loginByIp", 40, 15 * 60 * 1000);       // per IP
+const resetRequests = createLockout("resetRequests", 5, 60 * 60 * 1000);    // per IP, counts every request
 // A real bcrypt hash of a throwaway string; compared against when the username
 // does not exist so response time does not reveal which usernames are registered.
 const DUMMY_HASH = "$2b$12$TfxaPVgXZqUVPrJTPnLgKeTgu5SmayGWQiZfmvknff0VM/5gAWdpG";
 
 /** Sensitive account changes re-check the current password; guessed passwords are throttled per user. */
-const reauthAttempts = createLockout(5, 15 * 60 * 1000);
+const reauthAttempts = createLockout("reauthAttempts", 5, 15 * 60 * 1000);
 async function confirmPassword(req: Request, res: Response, userId: number): Promise<boolean> {
   const key = `reauth:${userId}`;
-  if (reauthAttempts.retryAfter(key) > 0) {
+  if ((await reauthAttempts.retryAfter(key)) > 0) {
     res.status(429).json({ error: "Too many attempts. Please wait a few minutes and try again." }); return false;
   }
   const password = (req.body as { password?: unknown } | undefined)?.password;
@@ -81,10 +81,10 @@ async function confirmPassword(req: Request, res: Response, userId: number): Pro
   }
   const u = (await query("SELECT password_hash FROM users WHERE id = $1", [userId])).rows[0];
   if (!u || !(await bcrypt.compare(password, u.password_hash))) {
-    reauthAttempts.fail(key);
+    await reauthAttempts.fail(key);
     res.status(403).json({ error: "Incorrect password." }); return false;
   }
-  reauthAttempts.reset(key);
+  await reauthAttempts.reset(key);
   return true;
 }
 
@@ -98,8 +98,8 @@ async function revokeOtherSessions(req: Request, userId: number): Promise<void> 
 // Off by default so nothing changes until email sending is configured; turn on with
 // REQUIRE_EMAIL_VERIFICATION=true. Accounts that already exist are treated as verified.
 const verificationRequired = () => process.env.REQUIRE_EMAIL_VERIFICATION === "true";
-const resendByAccount = createLockout(3, 60 * 60 * 1000);   // per IP + username, counts every request
-const verifyAttempts = createLockout(20, 15 * 60 * 1000);   // per IP
+const resendByAccount = createLockout("resendByAccount", 3, 60 * 60 * 1000);   // per IP + username, counts every request
+const verifyAttempts = createLockout("verifyAttempts", 20, 15 * 60 * 1000);   // per IP
 
 const maskEmail = (email: string) => email.split("@")[0].slice(0, 2) + "***@utcportsmouth.org";
 
@@ -258,7 +258,7 @@ router.post("/auth/login", async (req: Request, res: Response) => {
 
     const ip = req.ip ?? "unknown";
     const accountKey = `${ip}|${username.toLowerCase()}`;
-    const wait = Math.max(loginByAccount.retryAfter(accountKey), loginByIp.retryAfter(ip));
+    const wait = Math.max((await loginByAccount.retryAfter(accountKey)), (await loginByIp.retryAfter(ip)));
     if (wait > 0) {
       res.setHeader("Retry-After", String(wait));
       res.status(429).json({ error: "Too many failed attempts. Please wait a few minutes and try again." }); return;
@@ -268,11 +268,11 @@ router.post("/auth/login", async (req: Request, res: Response) => {
     const user = userResult.rows[0];
     const passwordOk = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
     if (!user || !passwordOk) {
-      loginByAccount.fail(accountKey);
-      loginByIp.fail(ip);
+      await loginByAccount.fail(accountKey);
+      await loginByIp.fail(ip);
       res.status(401).json({ error: "Incorrect username or password." }); return;
     }
-    loginByAccount.reset(accountKey);
+    await loginByAccount.reset(accountKey);
 
     if (user.email_verified === false) {
       res.status(403).json({ error: "Please confirm your email address first — check your inbox for the link.", needsVerification: true }); return;
@@ -291,13 +291,13 @@ router.post("/auth/login", async (req: Request, res: Response) => {
 router.post("/auth/verify-email", async (req: Request, res: Response) => {
   try {
     const ip = req.ip ?? "unknown";
-    if (verifyAttempts.retryAfter(ip) > 0) { res.status(429).json({ error: "Too many attempts. Please wait a few minutes." }); return; }
+    if ((await verifyAttempts.retryAfter(ip)) > 0) { res.status(429).json({ error: "Too many attempts. Please wait a few minutes." }); return; }
     const { token } = req.body as { token?: unknown };
     if (typeof token !== "string" || !token) { res.status(400).json({ error: "Token required." }); return; }
 
     const tokenHash = createHash("sha256").update(token).digest("hex");
     const row = (await query("SELECT * FROM email_verification_tokens WHERE token_hash = $1", [tokenHash])).rows[0];
-    if (!row) { verifyAttempts.fail(ip); res.status(400).json({ error: "This confirmation link isn't valid. Request a new one from the login page." }); return; }
+    if (!row) { await verifyAttempts.fail(ip); res.status(400).json({ error: "This confirmation link isn't valid. Request a new one from the login page." }); return; }
     if (new Date(row.expires_at) < new Date()) {
       await query("DELETE FROM email_verification_tokens WHERE id = $1", [row.id]);
       res.status(400).json({ error: "This confirmation link has expired. Log in to request a new one." }); return;
@@ -341,8 +341,8 @@ router.post("/auth/resend-verification", async (req: Request, res: Response) => 
       res.status(400).json({ error: "Username and password required." }); return;
     }
     const key = `${req.ip ?? "unknown"}|${username.toLowerCase()}`;
-    if (resendByAccount.retryAfter(key) > 0) { res.status(429).json({ error: "Too many requests. Please wait a while before asking again." }); return; }
-    resendByAccount.fail(key);
+    if ((await resendByAccount.retryAfter(key)) > 0) { res.status(429).json({ error: "Too many requests. Please wait a while before asking again." }); return; }
+    await resendByAccount.fail(key);
 
     const user = (await query("SELECT * FROM users WHERE username = $1", [username])).rows[0];
     const ok = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
@@ -528,8 +528,8 @@ router.post("/auth/forgot-password", async (req: Request, res: Response) => {
 
     // Stops the form being used to spam someone's inbox. Same response either way.
     const resetIp = req.ip ?? "unknown";
-    if (resetRequests.retryAfter(resetIp) > 0) { res.json({ ok: true }); return; }
-    resetRequests.fail(resetIp);
+    if ((await resetRequests.retryAfter(resetIp)) > 0) { res.json({ ok: true }); return; }
+    await resetRequests.fail(resetIp);
 
     const userResult = await query("SELECT * FROM users WHERE username = $1", [username]);
     const user = userResult.rows[0];

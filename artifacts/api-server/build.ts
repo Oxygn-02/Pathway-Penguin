@@ -54,12 +54,14 @@ async function buildAll() {
       !(pkg.dependencies?.[dep]?.startsWith("workspace:")),
   );
 
+  // index.cjs runs as a normal server; vercel.cjs is the Vercel Functions handler.
+  for (const [entry, out] of [["src/index.ts", "index.cjs"], ["src/vercel.ts", "vercel.cjs"]]) {
   await esbuild({
-    entryPoints: [path.resolve(__dirname, "src/index.ts")],
+    entryPoints: [path.resolve(__dirname, entry)],
     platform: "node",
     bundle: true,
     format: "cjs",
-    outfile: path.resolve(distDir, "index.cjs"),
+    outfile: path.resolve(distDir, out),
     banner: {
       js: "const __importMetaUrl = require('url').pathToFileURL(__filename).href;",
     },
@@ -71,6 +73,7 @@ async function buildAll() {
     external: externals,
     logLevel: "info",
   });
+  }
 }
 
 buildAll().catch((err) => {

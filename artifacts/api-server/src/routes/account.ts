@@ -9,7 +9,7 @@ import { createLockout } from "../lib/lockout.js";
 const router: IRouter = Router();
 
 // Deleting is irreversible, so guard the password prompt against guessing too.
-const deleteAttempts = createLockout(5, 15 * 60 * 1000);
+const deleteAttempts = createLockout("deleteAttempts", 5, 15 * 60 * 1000);
 
 /* ── GET /api/account/export — everything we hold about the signed-in user ── */
 router.get("/account/export", requireAuth, async (req: Request, res: Response) => {
@@ -51,7 +51,7 @@ router.delete("/account", requireAuth, async (req: Request, res: Response) => {
   try {
     const { userId } = (req as any).user as AuthUser;
     const key = `del:${userId}`;
-    if (deleteAttempts.retryAfter(key) > 0) {
+    if ((await deleteAttempts.retryAfter(key)) > 0) {
       res.status(429).json({ error: "Too many attempts. Please wait a few minutes." }); return;
     }
 
@@ -61,7 +61,7 @@ router.delete("/account", requireAuth, async (req: Request, res: Response) => {
     const u = (await query("SELECT password_hash FROM users WHERE id = $1", [userId])).rows[0];
     if (!u) { res.status(404).json({ error: "Account not found." }); return; }
     if (!(await bcrypt.compare(password, u.password_hash))) {
-      deleteAttempts.fail(key);
+      await deleteAttempts.fail(key);
       res.status(403).json({ error: "Incorrect password." }); return;
     }
 
@@ -79,7 +79,7 @@ router.delete("/account", requireAuth, async (req: Request, res: Response) => {
       await q("DELETE FROM users WHERE id = $1", [userId]);           // sessions + ai_usage_log cascade
     });
 
-    deleteAttempts.reset(key);
+    await deleteAttempts.reset(key);
     res.clearCookie("pp_session", { path: "/" });
     res.json({ ok: true });
   } catch (e) {

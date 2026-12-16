@@ -1,9 +1,10 @@
 import type { Request, Response, NextFunction } from "express";
 import type { AuthUser } from "../middleware/auth.js";
+import { hit } from "./throttle.js";
 
 // ── Per-user AI rate limiting ────────────────────────────────────────────────
 //
-//  In-memory sliding windows (reset on restart; fine for a single instance).
+//  Fixed windows counted in Postgres (lib/throttle.ts), shared by all instances.
 //  Limits are deliberately generous: generating questions for a full pathway
 //  fires dozens of calls at once, and students revise heavily before exams.
 //  They exist to stop a runaway script or abuse from burning the AI budget,
@@ -25,23 +26,24 @@ const LIMITS = {
   day: envInt("AI_LIMIT_PER_DAY", 6000),
 };
 
-// userId -> timestamps of recent AI calls (pruned to the last 24h)
-const calls = new Map<number, number[]>();
-
 export type CombinedCheck = "ok" | "minute_limit" | "hour_limit" | "day_limit";
 
-/** Record one call for the user, or report which limit has been hit. */
-export function checkCombinedUserLimits(userId: number, now = Date.now()): CombinedCheck {
-  const recent = (calls.get(userId) ?? []).filter((t) => now - t < DAY);
-  const inLast = (ms: number) => recent.filter((t) => now - t < ms).length;
-
-  if (inLast(MINUTE) >= LIMITS.minute) { calls.set(userId, recent); return "minute_limit"; }
-  if (inLast(HOUR) >= LIMITS.hour) { calls.set(userId, recent); return "hour_limit"; }
-  if (recent.length >= LIMITS.day) { calls.set(userId, recent); return "day_limit"; }
-
-  recent.push(now);
-  calls.set(userId, recent);
+/** Which limit, if any, these per-window counts (including this call) go over. */
+export function decideLimit(counts: { minute: number; hour: number; day: number }): CombinedCheck {
+  if (counts.minute > LIMITS.minute) return "minute_limit";
+  if (counts.hour > LIMITS.hour) return "hour_limit";
+  if (counts.day > LIMITS.day) return "day_limit";
   return "ok";
+}
+
+/** Record one call for the user in the shared counters, or report which limit has been hit. */
+export async function checkCombinedUserLimits(userId: number): Promise<CombinedCheck> {
+  const [minute, hour, day] = await Promise.all([
+    hit(`ai:m:${userId}`, MINUTE),
+    hit(`ai:h:${userId}`, HOUR),
+    hit(`ai:d:${userId}`, DAY),
+  ]);
+  return decideLimit({ minute, hour, day });
 }
 
 const MESSAGES: Record<Exclude<CombinedCheck, "ok">, string> = {
@@ -51,20 +53,16 @@ const MESSAGES: Record<Exclude<CombinedCheck, "ok">, string> = {
 };
 
 /** Express middleware: run after requireAuth on every AI route. */
-export function aiRateLimit(req: Request, res: Response, next: NextFunction): void {
-  const { userId } = (req as any).user as AuthUser;
-  const result = checkCombinedUserLimits(userId);
-  if (result !== "ok") {
-    res.status(429).json({ error: MESSAGES[result] });
-    return;
+export async function aiRateLimit(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { userId } = (req as any).user as AuthUser;
+    const result = await checkCombinedUserLimits(userId);
+    if (result !== "ok") {
+      res.status(429).json({ error: MESSAGES[result] });
+      return;
+    }
+    next();
+  } catch (e) {
+    next(e);
   }
-  next();
 }
-
-// Periodically drop idle users so the map doesn't grow without bound.
-setInterval(() => {
-  const now = Date.now();
-  for (const [id, ts] of calls) {
-    if (!ts.some((t) => now - t < DAY)) calls.delete(id);
-  }
-}, HOUR).unref();
