@@ -4,6 +4,9 @@
   "buildCommand": "PORT=5173 BASE_PATH=/ pnpm --filter @workspace/pathway-penguin run build && pnpm --filter @workspace/api-server run build",
   "outputDirectory": "artifacts/pathway-penguin/dist/public",
   "framework": null,
+  "regions": [
+    "lhr1"
+  ],
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
@@ -11,7 +14,13 @@
     }
   },
   "rewrites": [
-    { "source": "/api/:path*", "destination": "/api" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/api/:path*",
+      "destination": "/api"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
   ]
 }
