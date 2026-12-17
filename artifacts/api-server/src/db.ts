@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { decryptEmail, emailHash } from "./lib/emailCrypto.js";
 import { createHash } from "node:crypto";
 import { applyRls, buildRlsStatements, STUDENT_ROLE } from "./rls.js";
+import { seedDivePapers } from "./lib/dive/seed.js";
 const { Pool } = pg;
 
 const pool = new Pool({
@@ -18,7 +19,7 @@ const pool = new Pool({
     : false,
 });
 
-type Q = (text: string, params?: any[]) => Promise<pg.QueryResult>;
+export type Q = (text: string, params?: any[]) => Promise<pg.QueryResult>;
 
 /**
  * Row Level Security scope. While a signed-in request is running (see requireAuth),
@@ -325,6 +326,80 @@ async function runInit(): Promise<void> {
   `); } catch {}
   try { await pool.query("CREATE INDEX IF NOT EXISTS source_quizzes_user_pathway_idx ON source_quizzes(user_id, pathway_id)"); } catch {}
   try { await pool.query("ALTER TABLE pathways ADD COLUMN IF NOT EXISTS pathway_number INTEGER"); } catch {}
+  // Dive (game mode). Papers, questions and mark points hold the answers, so only the server
+  // reads them (system-only in rls.ts). dives, dive_answers and mark_challenges belong to one student.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS dive_papers (
+      id SERIAL PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      subject TEXT NOT NULL,
+      name TEXT NOT NULL,
+      board TEXT NOT NULL DEFAULT 'AQA',
+      active BOOLEAN NOT NULL DEFAULT TRUE
+    );
+    CREATE TABLE IF NOT EXISTS dive_questions (
+      id SERIAL PRIMARY KEY,
+      paper_id INTEGER NOT NULL REFERENCES dive_papers(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL DEFAULT 0,
+      question_text TEXT NOT NULL,
+      marks INTEGER NOT NULL DEFAULT 1,
+      is_long BOOLEAN NOT NULL DEFAULT FALSE,
+      no_spaces BOOLEAN NOT NULL DEFAULT FALSE
+    );
+    CREATE TABLE IF NOT EXISTS mark_points (
+      id SERIAL PRIMARY KEY,
+      question_id INTEGER NOT NULL REFERENCES dive_questions(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      accept TEXT[] NOT NULL DEFAULT '{}',
+      marks INTEGER NOT NULL DEFAULT 1,
+      miss_rate DOUBLE PRECISION NOT NULL DEFAULT 0.55,
+      attempts INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS dives (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      paper_id INTEGER NOT NULL REFERENCES dive_papers(id),
+      question_ids INTEGER[] NOT NULL,
+      subject TEXT NOT NULL,
+      total_marks INTEGER NOT NULL DEFAULT 0,
+      max_marks INTEGER NOT NULL DEFAULT 0,
+      depth_m INTEGER NOT NULL DEFAULT 0,
+      started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      finished_at TIMESTAMPTZ,
+      shown_at TIMESTAMPTZ,
+      shown_pos INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS dive_answers (
+      id SERIAL PRIMARY KEY,
+      dive_id INTEGER NOT NULL REFERENCES dives(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      question_id INTEGER NOT NULL REFERENCES dive_questions(id),
+      position INTEGER NOT NULL,
+      answer_text TEXT NOT NULL DEFAULT '',
+      marks INTEGER NOT NULL DEFAULT 0,
+      max_marks INTEGER NOT NULL DEFAULT 1,
+      points_hit INTEGER[] NOT NULL DEFAULT '{}',
+      tier INTEGER NOT NULL DEFAULT -1,
+      seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
+      gain_m INTEGER NOT NULL DEFAULT 0,
+      challenged BOOLEAN NOT NULL DEFAULT FALSE,
+      answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (dive_id, position)
+    );
+    CREATE TABLE IF NOT EXISTS mark_challenges (
+      id SERIAL PRIMARY KEY,
+      dive_answer_id INTEGER NOT NULL UNIQUE REFERENCES dive_answers(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','upheld','rejected')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      resolved_at TIMESTAMPTZ
+    );
+  `);
+  try { await pool.query("CREATE INDEX IF NOT EXISTS dive_questions_paper_idx ON dive_questions(paper_id)"); } catch {}
+  try { await pool.query("CREATE INDEX IF NOT EXISTS mark_points_question_idx ON mark_points(question_id)"); } catch {}
+  try { await pool.query("CREATE INDEX IF NOT EXISTS dives_user_finished_idx ON dives(user_id, finished_at)"); } catch {}
+  try { await pool.query("CREATE INDEX IF NOT EXISTS dive_answers_dive_idx ON dive_answers(dive_id)"); } catch {}
+  await seedDivePapers((text, params) => pool.query(text, params));
   // Row Level Security last, once every table exists. Throws (so the server will not
   // start) if the student role cannot be set up, rather than silently running unprotected.
   if (rlsEnforced()) await applyRls(pool);

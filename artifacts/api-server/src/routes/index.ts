@@ -13,6 +13,7 @@ import examsRouter from "./exams.js";
 import sourcesRouter from "./sources.js";
 import sourceQuizzesRouter from "./sourceQuizzes.js";
 import accountRouter from "./account.js";
+import diveRouter from "./dive.js";
 
 const router: IRouter = Router();
 
@@ -30,5 +31,6 @@ router.use(examsRouter);
 router.use(sourcesRouter);
 router.use(sourceQuizzesRouter);
 router.use(accountRouter);
+router.use(diveRouter);
 
 export default router;

@@ -53,11 +53,24 @@ const PARENT_CHECKS: Record<string, string> = {
   source_quizzes: "pathway_id IN (SELECT id FROM pathways WHERE user_id = pp_uid())",
 };
 
+/**
+ * Dive tables a student can read and add to, but never change or delete: the server fills in the
+ * result of a dive, and a student must not be able to rewrite their own score afterwards.
+ * Parent rows referenced by a foreign key must belong to the student too.
+ */
+const DIVE_TABLES: Record<string, string> = {
+  dives: "user_id = pp_uid()",
+  dive_answers: "user_id = pp_uid() AND dive_id IN (SELECT id FROM dives WHERE user_id = pp_uid())",
+  mark_challenges: "user_id = pp_uid() AND dive_answer_id IN (SELECT id FROM dive_answers WHERE user_id = pp_uid())",
+};
+
 /** Append-only logs: a student can write and read their own rows, not change them. */
 const LOG_TABLES = ["activity_log", "ai_usage_log"] as const;
 
 /** Only the server (owner) may touch these. RLS is on and there is no student policy. */
-const SYSTEM_ONLY_TABLES = ["sessions", "password_reset_tokens", "email_verification_tokens", "throttle_counters", "schema_meta"] as const;
+const SYSTEM_ONLY_TABLES = ["sessions", "password_reset_tokens", "email_verification_tokens", "throttle_counters", "schema_meta",
+  // Dive question bank: holds the mark scheme, so students never read it directly.
+  "dive_papers", "dive_questions", "mark_points"] as const;
 
 /** Columns on users a student session may change. Never password_hash or id. */
 const USER_UPDATABLE_COLUMNS = [
@@ -123,6 +136,17 @@ export function buildRlsStatements(): string[] {
     s.push(`CREATE POLICY pp_${t}_all ON ${t} FOR ALL TO ${STUDENT_ROLE} USING (user_id = pp_uid()) WITH CHECK (${check})`);
     s.push(`REVOKE ALL ON ${t} FROM ${STUDENT_ROLE}`);
     s.push(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${t} TO ${STUDENT_ROLE}`);
+  }
+
+  // 4b. Dive: own rows, read and insert only.
+  for (const [t, check] of Object.entries(DIVE_TABLES)) {
+    s.push(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`);
+    s.push(`DROP POLICY IF EXISTS pp_${t}_select ON ${t}`);
+    s.push(`CREATE POLICY pp_${t}_select ON ${t} FOR SELECT TO ${STUDENT_ROLE} USING (user_id = pp_uid())`);
+    s.push(`DROP POLICY IF EXISTS pp_${t}_insert ON ${t}`);
+    s.push(`CREATE POLICY pp_${t}_insert ON ${t} FOR INSERT TO ${STUDENT_ROLE} WITH CHECK (${check})`);
+    s.push(`REVOKE ALL ON ${t} FROM ${STUDENT_ROLE}`);
+    s.push(`GRANT SELECT, INSERT ON ${t} TO ${STUDENT_ROLE}`);
   }
 
   // 5. Logs: read and append own rows only.

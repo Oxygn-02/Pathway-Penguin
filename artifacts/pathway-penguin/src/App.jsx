@@ -1,5 +1,7 @@
 import "katex/dist/katex.min.css";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, lazy, Suspense } from "react";
+// Dive pulls in GSAP and Lenis, so it loads only when a student opens it.
+const DiveScreen = lazy(() => import("./screens/dive/DiveScreen.jsx").then((m) => ({ default: m.DiveScreen })));
 import {
   Line,
 } from "recharts";
@@ -696,6 +698,7 @@ Always match question difficulty and marks to the appropriate rating/pathway lev
           onSuggestions={() => setStage("suggestions")}
           onCalendar={() => setStage("calendar")}
           onLeaderboard={() => setStage("leaderboard")}
+          onDive={() => setStage("dive")}
           onAreas={() => setStage("subjects")}
           onAccount={() => setStage("account")}
           onLogout={handleLogout}
@@ -739,6 +742,8 @@ Always match question difficulty and marks to the appropriate rating/pathway lev
         )}
 
         {stage === "calendar" && <div style={contentBg}><CalendarScreen user={user} onBack={() => setStage("home")} /></div>}
+
+        {stage === "dive" && <Suspense fallback={null}><DiveScreen user={user} onExit={() => setStage("home")} /></Suspense>}
 
         {stage === "leaderboard" && <div style={contentBg}><LeaderboardScreen currentUserId={user?.id} /></div>}
 
