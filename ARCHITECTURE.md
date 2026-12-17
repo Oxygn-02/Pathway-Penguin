@@ -77,6 +77,7 @@ Every package extends `tsconfig.base.json` which sets `composite: true`. The roo
 | `APP_DOMAIN` | for emails | Public host name (no scheme) used in links in emails |
 | `RESEND_API_KEY` / `RESEND_FROM` | for emails | Sends reset and confirmation emails through Resend |
 | `REQUIRE_EMAIL_VERIFICATION` | no | `true` makes new signups confirm their school email before logging in (default off) |
+| `CRON_SECRET` | for Dive | Vercel Cron sends it as `Authorization: Bearer …` to `/api/internal/dive-recompute` (nightly miss rates). Unset = the job refuses to run |
 | `DATABASE_SSL_STRICT` | no | `true` verifies the database's TLS certificate in production |
 | `RLS_ENFORCE` | no | `false` turns off per-student Row Level Security (emergency rollback only). See `docs/ROW_LEVEL_SECURITY.md` |
 | `AI_LIMIT_PER_MINUTE` / `_HOUR` / `_DAY` | no | Per-user AI request caps (defaults 120 / 1500 / 6000) |
