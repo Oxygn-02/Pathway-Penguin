@@ -159,7 +159,7 @@ export function PipChat({ topic, question, correctAnswer, questionAnswered, onCl
 }
 
 /* ── Top tab bar ──────────────────────────────────────────────── */
-export function TopBar({ user, activeStage, onHome, onSuggestions, onCalendar, onAreas, onAccount, onLeaderboard, onExams, onSources, onLogout }) {
+export function TopBar({ user, activeStage, onHome, onSuggestions, onCalendar, onAreas, onAccount, onLeaderboard, onDive, onExams, onSources, onLogout }) {
   if (!user) return null;
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -183,6 +183,7 @@ export function TopBar({ user, activeStage, onHome, onSuggestions, onCalendar, o
     { label: "Sources", key: "sources", action: () => navigate(onSources) },
     { label: "Suggestions", key: "suggestions", action: () => navigate(onSuggestions) },
     { label: "Calendar", key: "calendar", action: () => navigate(onCalendar) },
+    { label: "Dive", key: "dive", action: () => navigate(onDive) },
     { label: "Leaderboard", key: "leaderboard", action: () => navigate(onLeaderboard) },
     { label: "Subjects", key: "subjects", action: () => navigate(onAreas) },
     { label: "Account", key: "account", action: () => navigate(onAccount) },

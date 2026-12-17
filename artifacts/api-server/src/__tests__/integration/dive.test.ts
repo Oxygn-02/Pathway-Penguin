@@ -96,6 +96,13 @@ describe.skipIf(!hasDb)("dive (integration)", () => {
     expect(unseen.json.gainM).toBe(Math.round(unseen.json.maxMarks * 50 * (unseen.json.tierName === "Reef" ? 1.3 : 1)));
   });
 
+  it("scores nothing when the timer ran out", async () => {
+    const { c } = await newUser();
+    const s = await startScience(c);
+    const r = await c.req("POST", `/dive/${s.diveId}/answer`, { position: 0, answer: RIGHT[s.questions[0].text], seconds: 20, expired: true });
+    expect(r.json).toMatchObject({ marks: 0, gainM: 0, timedOut: true });
+  });
+
   it("refuses repeats, skipping ahead and answers to someone else's dive", async () => {
     const a = await newUser(), b = await newUser();
     const s = await startScience(a.c);

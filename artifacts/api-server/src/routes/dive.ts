@@ -141,7 +141,8 @@ router.post("/dive/:id/answer", requireAuth, async (req: Request, res: Response)
     const elapsed = dive.shown_pos === position && dive.shown_at
       ? (Date.now() - new Date(dive.shown_at).getTime()) / 1000
       : null;
-    const seconds = scoredSeconds(req.body?.seconds, elapsed, limit);
+    // `expired` is sent when the on-screen timer ran out: running out of time scores nothing.
+    const seconds = req.body?.expired === true ? null : scoredSeconds(req.body?.seconds, elapsed, limit);
 
     // Out of time: nothing scores, whatever was typed.
     const result = seconds === null

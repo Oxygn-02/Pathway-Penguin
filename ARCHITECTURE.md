@@ -154,3 +154,19 @@ Run: `node scripts/load-test.mjs` (defaults to port 8080) or `node scripts/load-
 Output includes per-action timing, AI API call counts, token usage, peak concurrency, DB operation estimates, failure logs, and projected costs at 50/150/300 users using claude-haiku-5-5 pricing ($0.10/M input, $0.50/M output).
 
 The `/api/ai/message` route returns `usage: { input_tokens, output_tokens }` alongside `text` to support token tracking.
+
+## Dive (game mode)
+
+A "Dive" tab opens a full-screen game: 7 timed questions from one paper, one per dive. Front end in
+`artifacts/pathway-penguin/src/screens/dive/` (markup in `DiveScreen.jsx`, game loop and animation in
+`engine.js`, GSAP + Lenis, lazy-loaded). Server in `routes/dive.ts` and `lib/dive/`.
+
+- The server marks every answer and works out tier and depth (`lib/dive/scoring.ts`); the browser never
+  sends a score. A dive is saved answer by answer and finished on the last one.
+- Tables: `dive_papers`, `dive_questions`, `mark_points` (the mark scheme: students can never read them),
+  and `dives`, `dive_answers`, `mark_challenges` (a student reads and inserts only their own rows).
+- Starter papers are seeded from `lib/dive/seedData.ts` (original questions, not exam-board text).
+- Tier comes from each point's miss rate; until a point has 30 attempts it counts as Reef. Rates are
+  refreshed nightly by `GET /api/internal/dive-recompute` (Vercel Cron, needs `CRON_SECRET`).
+- Weekly board: best finished dive since Monday (UK time), top 5 plus your own place, by year or school.
+- Marking is keyword patterns today. Haiku marking is the planned next step, with the patterns as fallback.
