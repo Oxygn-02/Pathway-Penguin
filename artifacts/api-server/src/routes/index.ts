@@ -14,6 +14,8 @@ import sourcesRouter from "./sources.js";
 import sourceQuizzesRouter from "./sourceQuizzes.js";
 import accountRouter from "./account.js";
 import diveRouter from "./dive.js";
+import questionSourcesRouter from "./questionSources.js";
+import pastQuestionsRouter from "./pastQuestions.js";
 
 const router: IRouter = Router();
 
@@ -32,5 +34,7 @@ router.use(sourcesRouter);
 router.use(sourceQuizzesRouter);
 router.use(accountRouter);
 router.use(diveRouter);
+router.use(questionSourcesRouter);
+router.use(pastQuestionsRouter);
 
 export default router;

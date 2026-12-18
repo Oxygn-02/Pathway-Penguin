@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { decryptEmail, emailHash } from "./lib/emailCrypto.js";
 import { createHash } from "node:crypto";
 import { applyRls, buildRlsStatements, STUDENT_ROLE } from "./rls.js";
+import { seedExemplars } from "./lib/exemplarSeed.js";
 import { seedDivePapers } from "./lib/dive/seed.js";
 const { Pool } = pg;
 
@@ -399,6 +400,74 @@ async function runInit(): Promise<void> {
   try { await pool.query("CREATE INDEX IF NOT EXISTS mark_points_question_idx ON mark_points(question_id)"); } catch {}
   try { await pool.query("CREATE INDEX IF NOT EXISTS dives_user_finished_idx ON dives(user_id, finished_at)"); } catch {}
   try { await pool.query("CREATE INDEX IF NOT EXISTS dive_answers_dive_idx ON dive_answers(dive_id)"); } catch {}
+  // Question sourcing: real past-paper exemplars, and a provenance record for each generated question.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS question_exemplars (
+      id SERIAL PRIMARY KEY,
+      board TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      topic_code TEXT,
+      topic TEXT NOT NULL,
+      source TEXT NOT NULL,
+      marks INTEGER NOT NULL,
+      structure TEXT NOT NULL,
+      command_words TEXT[] NOT NULL DEFAULT '{}',
+      licence TEXT NOT NULL DEFAULT 'paraphrase' CHECK (licence IN ('paraphrase','permission','open')),
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (board, subject, source, topic)
+    );
+    CREATE TABLE IF NOT EXISTS generated_questions (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      board TEXT NOT NULL DEFAULT '',
+      subject TEXT NOT NULL DEFAULT '',
+      topic TEXT NOT NULL DEFAULT '',
+      question_text TEXT NOT NULL,
+      marks INTEGER,
+      exemplar_ids INTEGER[] NOT NULL DEFAULT '{}',
+      grounded BOOLEAN NOT NULL DEFAULT FALSE,
+      max_overlap DOUBLE PRECISION NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'unreviewed' CHECK (status IN ('unreviewed','approved','rejected')),
+      model TEXT NOT NULL,
+      prompt_version TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+  // Real past-paper questions with their mark schemes. Only 'approved' rows are served to students.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS past_questions (
+      id SERIAL PRIMARY KEY,
+      board TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      topic_code TEXT,
+      topic TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL,
+      paper_url TEXT NOT NULL DEFAULT '',
+      mark_scheme_url TEXT NOT NULL DEFAULT '',
+      question_text TEXT NOT NULL,
+      marks INTEGER NOT NULL,
+      mark_scheme TEXT NOT NULL,
+      needs_figure BOOLEAN NOT NULL DEFAULT FALSE,
+      licence TEXT NOT NULL DEFAULT 'unconfirmed' CHECK (licence IN ('unconfirmed','permission','open')),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      check_status TEXT NOT NULL DEFAULT 'unchecked' CHECK (check_status IN ('unchecked','pass','fail')),
+      check_notes TEXT NOT NULL DEFAULT '',
+      checked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (board, subject, source)
+    );
+    CREATE TABLE IF NOT EXISTS past_question_seen (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      past_question_id INTEGER NOT NULL REFERENCES past_questions(id) ON DELETE CASCADE,
+      seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, past_question_id)
+    );
+  `);
+  try { await pool.query("CREATE INDEX IF NOT EXISTS past_questions_lookup_idx ON past_questions(board, subject) WHERE status = 'approved'"); } catch {}
+  try { await pool.query("CREATE INDEX IF NOT EXISTS question_exemplars_lookup_idx ON question_exemplars(board, subject) WHERE active"); } catch {}
+  try { await pool.query("CREATE INDEX IF NOT EXISTS generated_questions_status_idx ON generated_questions(status, created_at)"); } catch {}
+  await seedExemplars((text, params) => pool.query(text, params));
   await seedDivePapers((text, params) => pool.query(text, params));
   // Row Level Security last, once every table exists. Throws (so the server will not
   // start) if the student role cannot be set up, rather than silently running unprotected.
