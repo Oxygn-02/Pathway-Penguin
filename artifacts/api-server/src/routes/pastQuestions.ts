@@ -3,6 +3,8 @@ import { query, systemQuery } from "../db.js";
 import { checkAdmin } from "../lib/adminAuth.js";
 import { serverError } from "../lib/http.js";
 import { requireAuth, type AuthUser } from "../middleware/auth.js";
+import { getAnthropic, isAnthropicConfigured } from "@workspace/integrations-anthropic-ai";
+import { CHECK_SYSTEM, checkPrompt, parseVerdict } from "../lib/pastQuestionCheck.js";
 import { pickPastQuestion, toQuizQuestion, validatePastQuestion, type PastQuestion } from "../lib/pastQuestions.js";
 
 const router: IRouter = Router();
@@ -22,7 +24,7 @@ router.post("/past-questions/next", requireAuth, async (req: Request, res: Respo
     const { userId } = (req as any).user as AuthUser;
     const subject = clip(req.body?.subject, 100), board = clip(req.body?.board, 50), topic = clip(req.body?.topic, 300);
     if (!subject || !board || !topic) { res.json({ question: null }); return; }
-    const pool = (await systemQuery("SELECT * FROM past_questions WHERE status = 'approved' AND lower(board) = lower($1)", [board])).rows.map(toPast);
+    const pool = (await systemQuery("SELECT * FROM past_questions WHERE status = 'approved' AND check_status = 'pass' AND lower(board) = lower($1)", [board])).rows.map(toPast);
     const seen = new Set<number>((await systemQuery("SELECT past_question_id FROM past_question_seen WHERE user_id = $1", [userId])).rows.map((r) => r.past_question_id));
     const counts = new Map<number, number>((await systemQuery("SELECT past_question_id AS id, COUNT(*)::int AS n FROM past_question_seen GROUP BY 1")).rows.map((r) => [r.id, r.n]));
     const q = pickPastQuestion(pool, seen, subject, board, topic, clip(req.body?.topicCode, 20) || null, counts);
@@ -47,12 +49,41 @@ router.post("/admin/past-questions", async (req: Request, res: Response) => {
       const r = await systemQuery(
         `INSERT INTO past_questions (board, subject, topic_code, topic, source, paper_url, mark_scheme_url, question_text, marks, mark_scheme, needs_figure)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (board, subject, source) DO NOTHING`,
-        [x.board.trim(), x.subject.trim(), x.topicCode ?? null, clip(x.topic, 300), x.source.trim(), clip(x.paperUrl, 500), clip(x.markSchemeUrl, 500),
+        [x.board.trim(), x.subject.trim(), clip(x.topicCode, 20) || null, clip(x.topic, 300), x.source.trim(), clip(x.paperUrl, 500), clip(x.markSchemeUrl, 500),
           x.questionText.trim(), x.marks, x.markScheme.trim(), needsFigure]);
       added += r.rowCount ?? 0;
     }
     res.json({ added, skippedAsDuplicates: list.length - added });
   } catch (e) { serverError(res, e, "import past questions"); }
+});
+
+/* ── POST /api/admin/past-questions/check ── Claude moderates pending questions before any student sees them ──
+ * Body: { password, limit? (1 to 20, default 10) }. Each unchecked question is checked for: readable, matched to
+ * its mark scheme, marks agree, answer correct. A pass sets check_status pass and status approved; a fail keeps it
+ * pending with the reason in check_notes. A student only ever gets approved rows whose check passed. */
+router.post("/admin/past-questions/check", async (req: Request, res: Response) => {
+  try {
+    if (!checkAdmin(req, res)) return;
+    if (!isAnthropicConfigured()) { res.status(503).json({ error: "The AI key is not set." }); return; }
+    const limit = Math.min(Math.max(Number(req.body?.limit) || 10, 1), 20);
+    const rows = (await systemQuery("SELECT * FROM past_questions WHERE check_status = 'unchecked' AND status = 'pending' ORDER BY id LIMIT $1", [limit])).rows.map(toPast);
+    const results: Array<{ id: number; source: string; pass: boolean; notes: string }> = [];
+    for (const q of rows) {
+      let v = { pass: false, notes: "The check could not run." };
+      try {
+        const m = await getAnthropic().messages.create({
+          model: process.env.CLAUDE_MODEL || "claude-haiku-5-5", max_tokens: 300, system: CHECK_SYSTEM,
+          messages: [{ role: "user", content: [{ type: "text", text: checkPrompt(q) }] }],
+        });
+        v = parseVerdict(m.content.filter((b) => b.type === "text").map((b: any) => b.text).join(""));
+      } catch { /* leave as a fail so it is retried by hand */ }
+      await systemQuery(
+        "UPDATE past_questions SET check_status = $2, check_notes = $3, checked_at = NOW(), status = CASE WHEN $2 = 'pass' THEN 'approved' ELSE status END WHERE id = $1",
+        [q.id, v.pass ? "pass" : "fail", v.notes]);
+      results.push({ id: q.id, source: q.source, ...v });
+    }
+    res.json({ checked: results.length, passed: results.filter((r) => r.pass).length, results });
+  } catch (e) { serverError(res, e, "check past questions"); }
 });
 
 /* ── PATCH /api/admin/past-questions/:id ── approve or reject, and set topic and licence ──

@@ -46,6 +46,30 @@ def split_ms(ms):
         out.setdefault(int(m.group(1)), []).append(re.sub(r"[ \t]+", " ", re.sub(r"\n\s*MARK SCHEME.*", "", b)).strip())
     return {n: "\n\n".join(v) for n, v in out.items()}
 
+# Numbering like "0 1 . 5" in AQA science papers (question 1, part 5) and "01.5" in their mark schemes.
+DOT_Q = re.compile(r"^\s{0,3}0?\s?(\d)\s*\.\s*(\d)\s{2,}(\S.*)$")
+DOT_M = re.compile(r"^\s{1,8}(0\d)\.(\d)\s")
+SPEC = re.compile(r"\b\d\.\d{1,2}\.\d{1,2}\.\d{1,2}\b")
+
+def split_dotted_questions(qp):
+    """{ '01.5': text } from lines such as '0 1 . 5   Why did the student ...'. Continues until the next label."""
+    out, cur = {}, None
+    for ln in qp.split("\n"):
+        m = re.match(r"^\s{0,3}0\s?(\d)\s*\.\s*(\d)\s+(\S.*)$", ln)
+        if m:
+            cur = f"0{m.group(1)}.{m.group(2)}"; out[cur] = [m.group(3)]; continue
+        if re.match(r"^\s{0,3}0\s?\d\s{2,}\S", ln): cur = None; continue  # question stem: kept out of parts
+        if cur and not NOISE.search(ln) and ln.strip(): out[cur].append(ln.strip())
+    return {k: "\n".join(v).strip() for k, v in out.items()}
+
+def split_dotted_ms(ms):
+    out, cur = {}, None
+    for ln in ms.split("\n"):
+        m = DOT_M.match(ln)
+        if m: cur = f"{m.group(1)}.{m.group(2)}"; out.setdefault(cur, [])
+        if cur and ln.strip() and not re.match(r"^\s*(Question\s+Answers|AO /|Spec\. Ref\.)", ln): out[cur].append(re.sub(r"[ \t]+", " ", ln.strip()))
+    return {k: "\n".join(v).strip() for k, v in out.items()}
+
 FIGURE = re.compile(r"diagram|figure|graph|sketch|shown|table|venn|grid|axes|number line|not drawn accurately|\bcircle\b|triangle|trapezium|map", re.I)
 
 def flags(q):
@@ -60,7 +84,24 @@ def main():
     a.add_argument("qp"); a.add_argument("ms")
     for k in ("board", "subject", "paper", "series", "qp-url", "ms-url"): a.add_argument(f"--{k}", required=True)
     a = a.parse_args()
-    qs, ms = split_questions(text(a.qp)), split_ms(text(a.ms))
+    qtext, mtext = text(a.qp), text(a.ms)
+    if re.search(r"(?m)^\s{0,3}0\s?\d\s*\.\s*\d\s+\S", qtext):  # science-style 01.5 numbering
+        dq, dm = split_dotted_questions(qtext), split_dotted_ms(mtext)
+        rows = []
+        for k, q in sorted(dq.items()):
+            marks = [int(x) for x in re.findall(r"\[(\d+) marks?\]", q)]
+            refs = sorted(set(SPEC.findall(dm.get(k, ""))))
+            rows.append({
+                "board": a.board, "subject": a.subject, "paper": a.paper, "series": a.series,
+                "source": f"{a.board} {a.paper}, {a.series}, Q{k}", "questionNumber": k,
+                "paperUrl": getattr(a, "qp_url"), "markSchemeUrl": getattr(a, "ms_url"),
+                "questionText": q, "marks": sum(marks) or None, "markScheme": dm.get(k, ""),
+                "topicCode": refs[0] if refs else None, "specRefs": refs,
+                "flags": flags(q) + ([] if dm.get(k) else ["no_mark_scheme"]),
+            })
+        json.dump(rows, sys.stdout, indent=1, ensure_ascii=False)
+        return
+    qs, ms = split_questions(qtext), split_ms(mtext)
     rows = []
     for n, q in sorted(qs.items()):
         marks = [int(x) for x in re.findall(r"\[(\d+) marks?\]", q)]

@@ -36,3 +36,19 @@ describe("toQuizQuestion / validatePastQuestion", () => {
     expect(validatePastQuestion({ ...ok, marks: 0 })).toMatch(/marks/);
   });
 });
+
+import { parseVerdict, checkPrompt, CHECK_SYSTEM } from "../lib/pastQuestionCheck.js";
+describe("Claude sense check", () => {
+  it("reads a pass and treats anything unclear as a fail", () => {
+    expect(parseVerdict('{"pass": true, "notes": "ok"}').pass).toBe(true);
+    expect(parseVerdict('Sure! {"pass": true, "notes": "ok"} done').pass).toBe(true);
+    expect(parseVerdict('{"pass": "yes"}').pass).toBe(false);
+    expect(parseVerdict("looks fine to me").pass).toBe(false);
+    expect(parseVerdict('{"pass": false, "notes": "Fraction missing."}').notes).toBe("Fraction missing.");
+  });
+  it("sends the question, the mark scheme and the source to the checker", () => {
+    const p = checkPrompt({ source: "AQA 8461/1H, June 2022, Q01.6", subject: "Biology", marks: 2, questionText: "Calculate it", markScheme: "8%" });
+    expect(p).toContain("Q01.6"); expect(p).toContain("Calculate it"); expect(p).toContain("8%");
+    expect(CHECK_SYSTEM).toContain("fail");
+  });
+});

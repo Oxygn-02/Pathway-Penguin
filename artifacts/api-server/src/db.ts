@@ -451,6 +451,9 @@ async function runInit(): Promise<void> {
       needs_figure BOOLEAN NOT NULL DEFAULT FALSE,
       licence TEXT NOT NULL DEFAULT 'unconfirmed' CHECK (licence IN ('unconfirmed','permission','open')),
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      check_status TEXT NOT NULL DEFAULT 'unchecked' CHECK (check_status IN ('unchecked','pass','fail')),
+      check_notes TEXT NOT NULL DEFAULT '',
+      checked_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (board, subject, source)
     );
