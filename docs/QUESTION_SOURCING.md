@@ -1,5 +1,16 @@
 # Where Pathway Penguin's questions come from
 
+## Update: real questions first (hybrid)
+
+Questions now come from two places, in this order:
+
+1. **A real past-paper question and its mark scheme** (`past_questions`). Each one shows a "Real exam question: AQA 8300/1H, June 2023, Q16" badge linking to the paper. The AQA mark scheme is what the answer checker marks against. A student never sees the same real question twice, and ties go to the least-used question so a class is spread over the bank.
+2. **An AI-written question modelled on real exemplars** (below), only when no unseen real question fits the topic. This is the fallback, so topics never run out.
+
+How real questions get in: `scripts/aqa/extract_questions.py` reads an AQA question paper and mark scheme PDF and writes a review file. Text extraction loses fractions, symbols and diagrams, so it flags doubtful questions and **nothing is served until a person approves it** (`PATCH /api/admin/past-questions/:id` with `status: approved`; the review queue is `GET /api/admin/past-questions`). Questions that need a figure are never served. Rows start with `licence: unconfirmed` until AQA's terms are confirmed.
+
+---
+
 **Short answer for the school:** every question is a new question written by AI, modelled on real past-paper questions from the student's own exam board. We record which past-paper questions each one was modelled on, we check it is not a copy, and nothing is marked as checked until a person has approved it.
 
 ## The pipeline

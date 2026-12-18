@@ -72,7 +72,7 @@ const SYSTEM_ONLY_TABLES = ["sessions", "password_reset_tokens", "email_verifica
   // Dive question bank: holds the mark scheme, so students never read it directly.
   "dive_papers", "dive_questions", "mark_points",
   // Question sourcing: exemplars and the record of what each generated question was based on.
-  "question_exemplars", "generated_questions"] as const;
+  "question_exemplars", "generated_questions", "past_questions", "past_question_seen"] as const;
 
 /** Columns on users a student session may change. Never password_hash or id. */
 const USER_UPDATABLE_COLUMNS = [

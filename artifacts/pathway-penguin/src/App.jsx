@@ -298,6 +298,15 @@ export default function App() {
     setStage("quiz");
   }
 
+  /** A real, approved past-paper question for this topic that the student has not seen, or null (then AI writes one). */
+  async function realQuestionFor(subject, board, topic) {
+    if (!board) return null;
+    try {
+      const r = await callApi("/api/past-questions/next", { method: "POST", body: { subject, board, topic: topic.description } });
+      return r?.question ?? null;
+    } catch { return null; }
+  }
+
   function buildQuestionSystem(examBoard, subject, pathwayNumber, hasSources = false) {
     const sourcesPreamble = hasSources
       ? `IMPORTANT — SOURCE-GROUNDED MODE:
@@ -485,6 +494,11 @@ Always match question difficulty and marks to the appropriate rating/pathway lev
             const boardLine = examBoard ? `\nExam board: ${examBoard}` : "";
             const { text: sourceLine, sourceIds, excerpts: sourceExcerpts } = sourceContextSection(topic, pathwaySources);
             const topicBase = `Topic ID: ${topic.id}\nTopic: "${topic.description}"\nConfidence level: ${confLabel}${boardLine}`;
+            // Real exam question first (not when the student's own sources are being used for this topic).
+            const real = sourceLine ? null : await realQuestionFor(sub, examBoard, topic);
+            if (real) {
+              finalQs[topicIdx] = { topicId: topic.id, ...real, number: topicIdx + 1, sourceIds: [], sourceExcerpts: [] };
+            } else {
             let raw = await callAi({ system: QUESTION_SYSTEM, user: `${topicBase}${sourceLine}`, max_tokens: 2500, stage: "question_generation", grounding: { subject: sub, board: examBoard, topic: topic.description } });
             let q;
             try {
@@ -498,6 +512,7 @@ Always match question difficulty and marks to the appropriate rating/pathway lev
               }
             }
             finalQs[topicIdx] = { topicId: topic.id, ...q, number: topicIdx + 1, sourceIds, sourceExcerpts };
+            }
           } catch {
             finalQs[topicIdx] = { topicId: topic.id, loading: false, failed: true, question: "Could not generate this question. Please regenerate.", marks: 1, answer: "", steps: [], partAnswers: null, number: topicIdx + 1 };
           }

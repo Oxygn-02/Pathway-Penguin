@@ -434,6 +434,34 @@ async function runInit(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+  // Real past-paper questions with their mark schemes. Only 'approved' rows are served to students.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS past_questions (
+      id SERIAL PRIMARY KEY,
+      board TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      topic_code TEXT,
+      topic TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL,
+      paper_url TEXT NOT NULL DEFAULT '',
+      mark_scheme_url TEXT NOT NULL DEFAULT '',
+      question_text TEXT NOT NULL,
+      marks INTEGER NOT NULL,
+      mark_scheme TEXT NOT NULL,
+      needs_figure BOOLEAN NOT NULL DEFAULT FALSE,
+      licence TEXT NOT NULL DEFAULT 'unconfirmed' CHECK (licence IN ('unconfirmed','permission','open')),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (board, subject, source)
+    );
+    CREATE TABLE IF NOT EXISTS past_question_seen (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      past_question_id INTEGER NOT NULL REFERENCES past_questions(id) ON DELETE CASCADE,
+      seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, past_question_id)
+    );
+  `);
+  try { await pool.query("CREATE INDEX IF NOT EXISTS past_questions_lookup_idx ON past_questions(board, subject) WHERE status = 'approved'"); } catch {}
   try { await pool.query("CREATE INDEX IF NOT EXISTS question_exemplars_lookup_idx ON question_exemplars(board, subject) WHERE active"); } catch {}
   try { await pool.query("CREATE INDEX IF NOT EXISTS generated_questions_status_idx ON generated_questions(status, created_at)"); } catch {}
   await seedExemplars((text, params) => pool.query(text, params));

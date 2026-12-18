@@ -465,6 +465,15 @@ Rules:
                   );
                 })()}
               </div>
+              {current.pastPaper && (
+                <div style={{ margin: "6px 0" }}>
+                  <a href={current.pastPaper.paperUrl || undefined} target="_blank" rel="noopener noreferrer"
+                    title="This is a real exam question. Click to open the paper."
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 20, background: "rgba(90,144,176,0.14)", border: "1.5px solid rgba(90,144,176,0.3)", fontFamily: FONT, fontWeight: 700, fontSize: 11, color: "#2f6a8f", textDecoration: "none" }}>
+                    📄 Real exam question: {current.pastPaper.source}
+                  </a>
+                </div>
+              )}
               <SourceCard question={current} sources={pathwaySources} onOpen={(srcs) => setSourceExcerptModal({ sources: srcs, excerpts: current?.sourceExcerpts || [] })} />
               <QuestionChart chartData={current.chartData ?? null} />
               <QuestionGraph graph={current.graph ?? null} />
