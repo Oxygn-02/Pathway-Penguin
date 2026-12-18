@@ -82,9 +82,9 @@ describe.skipIf(!hasDb)("past questions (integration)", () => {
     expect(r.status).toBe(403); // password is sent as a header, so a bare request is refused
     const c = admin.c();
     const withHeader = await fetch(`${app.base}/admin/past-questions?status=approved`, { headers: { "x-admin-password": PW } });
-    expect((await withHeader.json()).rows.length).toBeGreaterThan(0);
+    expect(((await withHeader.json()) as any).rows.length).toBeGreaterThan(0);
     const cov = await fetch(`${app.base}/admin/question-sources`, { headers: { "x-admin-password": PW } });
-    const j = await cov.json();
+    const j = (await cov.json()) as any;
     expect(j.coverage.find((x: any) => x.subject === "Maths").exemplars).toBeGreaterThan(100);
   });
 });
