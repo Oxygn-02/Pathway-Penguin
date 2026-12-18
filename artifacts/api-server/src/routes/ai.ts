@@ -4,6 +4,7 @@ import { requireAuth, type AuthUser } from "../middleware/auth.js";
 import { aiRateLimit } from "../lib/rateLimiter.js";
 import { sanitizeUserInput, sanitizeSystemPrompt, validateInlineData, normaliseStage } from "../lib/sanitize.js";
 import { query } from "../db.js";
+import { cleanGrounding, exemplarsFor, buildExemplarBlock, recordGenerated } from "../lib/questionSourcingDb.js";
 
 const router: IRouter = Router();
 
@@ -63,7 +64,7 @@ router.post("/ai/message", requireAuth, aiRateLimit, async (req: Request, res: R
   }
 
   try {
-    const { system, user, inlineData, stage: rawStage, max_tokens = 8192 } = req.body;
+    const { system, user, inlineData, stage: rawStage, max_tokens = 8192, grounding: rawGrounding } = req.body;
     const stage = normaliseStage(rawStage, "unknown");
     if (stage === "unknown") {
       res.status(400).json({ error: "Unsupported request." });
@@ -79,7 +80,10 @@ router.post("/ai/message", requireAuth, aiRateLimit, async (req: Request, res: R
       return;
     }
 
-    const cleanSystem = SERVER_PREAMBLE + sanitizeSystemPrompt(system);
+    // Question writing is grounded in real past-paper exemplars chosen by the server (see lib/questionSourcing.ts).
+    const grounding = stage === "question_generation" ? cleanGrounding(rawGrounding) : null;
+    const exemplars = grounding ? await exemplarsFor(grounding) : [];
+    const cleanSystem = SERVER_PREAMBLE + sanitizeSystemPrompt(system) + buildExemplarBlock(exemplars);
     const cleanUser = sanitizeUserInput(user, 20_000);
     const maxTokens = Math.min(Math.max(Number(max_tokens) || 8192, 64), STAGE_MAX_TOKENS[stage]);
 
@@ -104,6 +108,7 @@ router.post("/ai/message", requireAuth, aiRateLimit, async (req: Request, res: R
       return;
     }
 
+    if (grounding) void recordGenerated(userId, grounding, exemplars, text, MODEL);
     logUsage(userId, stage, message.usage?.input_tokens ?? 0, message.usage?.output_tokens ?? 0);
     res.json({ text, usage: { input_tokens: message.usage?.input_tokens ?? 0, output_tokens: message.usage?.output_tokens ?? 0 } });
   } catch (err: any) {

@@ -485,7 +485,7 @@ Always match question difficulty and marks to the appropriate rating/pathway lev
             const boardLine = examBoard ? `\nExam board: ${examBoard}` : "";
             const { text: sourceLine, sourceIds, excerpts: sourceExcerpts } = sourceContextSection(topic, pathwaySources);
             const topicBase = `Topic ID: ${topic.id}\nTopic: "${topic.description}"\nConfidence level: ${confLabel}${boardLine}`;
-            let raw = await callAi({ system: QUESTION_SYSTEM, user: `${topicBase}${sourceLine}`, max_tokens: 2500, stage: "question_generation" });
+            let raw = await callAi({ system: QUESTION_SYSTEM, user: `${topicBase}${sourceLine}`, max_tokens: 2500, stage: "question_generation", grounding: { subject: sub, board: examBoard, topic: topic.description } });
             let q;
             try {
               q = parseJSON(raw);
@@ -623,7 +623,7 @@ Always match question difficulty and marks to the appropriate rating/pathway lev
             const confLabel = topic.confidence != null ? `${topic.confidence} (${CONFIDENCE_LABELS[topic.confidence]})` : "null (no rating — treat as Rating 4, easiest)";
             const { text: sourceLine, sourceIds, excerpts: sourceExcerpts } = sourceContextSection(topic, bgSources);
             const topicBase = `Topic ID: ${topic.id}\nTopic: "${topic.description}"\nConfidence level: ${confLabel}`;
-            let raw = await callAi({ system: BG_QUESTION_SYSTEM, user: `${topicBase}${sourceLine}`, max_tokens: 2500, stage: "question_generation" });
+            let raw = await callAi({ system: BG_QUESTION_SYSTEM, user: `${topicBase}${sourceLine}`, max_tokens: 2500, stage: "question_generation", grounding: { subject, board: examBoardRef.current, topic: topic.description } });
             let q;
             try {
               q = parseJSON(raw);

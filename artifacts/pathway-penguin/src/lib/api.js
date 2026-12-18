@@ -23,7 +23,7 @@ export function callApi(path, options = {}) {
 }
 
 /** Ask the AI. `documents` may hold one base64 PDF, which is sent as inline data. */
-export function callAi({ system, user, max_tokens = 4096, documents = [], stage = "unknown" }) {
+export function callAi({ system, user, max_tokens = 4096, documents = [], stage = "unknown", grounding = null }) {
   let inlineData = null;
   const doc = documents?.[0];
   if (doc?.source?.type === "base64") {
@@ -33,7 +33,7 @@ export function callAi({ system, user, max_tokens = 4096, documents = [], stage 
     method: "POST",
     credentials: "include",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ system, user, inlineData, stage, max_tokens }),
+    body: JSON.stringify({ system, user, inlineData, stage, max_tokens, grounding }),
   })
     .then(readJson)
     .then((d) => {

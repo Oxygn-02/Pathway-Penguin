@@ -70,7 +70,9 @@ const LOG_TABLES = ["activity_log", "ai_usage_log"] as const;
 /** Only the server (owner) may touch these. RLS is on and there is no student policy. */
 const SYSTEM_ONLY_TABLES = ["sessions", "password_reset_tokens", "email_verification_tokens", "throttle_counters", "schema_meta",
   // Dive question bank: holds the mark scheme, so students never read it directly.
-  "dive_papers", "dive_questions", "mark_points"] as const;
+  "dive_papers", "dive_questions", "mark_points",
+  // Question sourcing: exemplars and the record of what each generated question was based on.
+  "question_exemplars", "generated_questions"] as const;
 
 /** Columns on users a student session may change. Never password_hash or id. */
 const USER_UPDATABLE_COLUMNS = [

@@ -1,0 +1,24 @@
+# Where Pathway Penguin's questions come from
+
+**Short answer for the school:** every question is a new question written by AI, modelled on real past-paper questions from the student's own exam board. We record which past-paper questions each one was modelled on, we check it is not a copy, and nothing is marked as checked until a person has approved it.
+
+## The pipeline
+
+1. **Exemplar bank** (`question_exemplars`). Real past-paper questions, each recorded with board, subject, topic, and the exact source (for example "AQA 8300/1H, June 2023, Q16"), marks, and a description of the question in our own words. Added through `POST /api/admin/exemplars`. Maths is pre-loaded from the questions already cited in `docs/marking/aqa-gcse-maths.md`.
+2. **Grounding.** When a student's quiz needs a question, the server looks up up to three exemplars for the same board, subject and topic and adds them to the AI's instructions ("write a NEW question of the same type, difficulty and marks; new numbers and scenarios; do not reproduce a real question"). The server does this, not the browser, so a student cannot change it.
+3. **Provenance** (`generated_questions`). Each question the AI writes is saved with: which exemplars it was based on, whether any were found (`grounded`), the model, the prompt version, and its review status.
+4. **Copy check.** The question is compared with its exemplars. If 30% or more of its five-word runs appear in an exemplar, or its marks are impossible, it is `rejected`.
+5. **Human review.** Everything else is `unreviewed`. Nothing is auto-approved. `GET /api/admin/question-sources` (admin password) shows exemplar coverage and how many generated questions are grounded, unreviewed, approved or rejected, per subject.
+6. **Students' own uploads.** If a student uploads past papers or notes as sources, questions are built from those instead, and show a "From: source" badge.
+
+## Copyright
+
+Exemplars hold our description of a question, not the board's wording, unless the `licence` column says `permission` or `open`. This is a design choice to lower risk, not legal advice. Before launch, someone should confirm AQA's terms for use of its papers by a school service, ideally in writing. The Dive game's starter questions are written by us and are not exam-board text.
+
+## What is not done yet
+
+- Only GCSE Maths is pre-loaded, and its exemplars say what a question tests and its marks, not yet what it asks. Other subjects need exemplars imported (the citations are in `docs/marking/`).
+- Questions already generated before this change have no provenance record.
+- There is no review screen yet: review is by the admin endpoint and the database.
+- A student "report this question" button is not built.
+- Not yet run against a live Postgres; unit tests and typecheck pass.
