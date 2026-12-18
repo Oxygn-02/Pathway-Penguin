@@ -11,8 +11,8 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **Package manager**: pnpm
 - **TypeScript version**: 5.9
 - **API framework**: Express 5
-- **Database**: PostgreSQL via `pg` (raw SQL, schema created in `artifacts/api-server/src/db.ts`). `lib/db` (Drizzle) is unused scaffolding.
-- **Validation**: Zod (`zod/v4`), `drizzle-zod`
+- **Database**: PostgreSQL via `pg` (raw SQL, schema created in `artifacts/api-server/src/db.ts`).
+- **Validation**: Zod (`zod/v4`)
 - **API codegen**: Orval (from OpenAPI spec)
 - **Build**: esbuild (CJS bundle)
 
@@ -47,7 +47,6 @@ artifacts-monorepo/
 │   ├── api-spec/           # OpenAPI spec + Orval codegen config
 │   ├── api-client-react/   # Generated React Query hooks
 │   ├── api-zod/            # Generated Zod schemas from OpenAPI
-│   └── db/                 # Drizzle ORM schema + DB connection
 ├── scripts/                # Utility scripts (single workspace package)
 │   └── src/                # Individual .ts scripts, run via `pnpm --filter @workspace/scripts run <script>`
 ├── pnpm-workspace.yaml     # pnpm workspace (artifacts/*, lib/*, lib/integrations/*, scripts)
@@ -111,18 +110,6 @@ Express 5 API server. Routes live in `src/routes/`. Database persistence uses th
 - Routes: `src/routes/` — auth, pathways, quizResults, leaderboard, calendar, admin, ai
 - `pnpm --filter @workspace/api-server run dev` — run the dev server (port 8080)
 - All SQL uses `$1 $2 ...` PostgreSQL parameterised placeholders
-
-### `lib/db` (`@workspace/db`)
-
-**Currently unused** — the API server talks to Postgres through `pg` directly (see `artifacts/api-server/src/db.ts`) and does not import this package. Kept as scaffolding. Database layer using Drizzle ORM with PostgreSQL. Exports a Drizzle client instance and schema models.
-
-- `src/index.ts` — creates a `Pool` + Drizzle instance, exports schema
-- `src/schema/index.ts` — barrel re-export of all models
-- `src/schema/<modelname>.ts` — table definitions with `drizzle-zod` insert schemas (no models definitions exist right now)
-- `drizzle.config.ts` — Drizzle Kit config (requires `DATABASE_URL`, set `DATABASE_URL`)
-- Exports: `.` (pool, db, schema), `./schema` (schema only)
-
-Production schema changes happen via `initDb()` at startup. In development, we just use `pnpm --filter @workspace/db run push`, and we fallback to `pnpm --filter @workspace/db run push-force`.
 
 ### `lib/api-spec` (`@workspace/api-spec`)
 
