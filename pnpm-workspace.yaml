@@ -11,16 +11,10 @@ catalog:
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   '@vitejs/plugin-react': ^5.0.4
-  class-variance-authority: ^0.7.1
-  clsx: ^2.1.1
-  drizzle-orm: ^0.45.1
-  framer-motion: ^12.23.24
-  lucide-react: ^0.545.0
   # Must be this exact version because expo requires it
   react: 19.3.1
   # Must be this exact version because expo requires it
   react-dom: 19.3.1
-  tailwind-merge: ^3.7.3
   tailwindcss: ^4.3.5
   tsx: ^4.23.15
   vite: ^7.3.0
